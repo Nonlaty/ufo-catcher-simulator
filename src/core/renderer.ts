@@ -9,6 +9,7 @@ export class SceneRenderer {
   private readonly light = new THREE.DirectionalLight(0xfff1d6, 3);
   private resources: (THREE.BufferGeometry | THREE.Material)[] = [];
   private readonly resizeObserver: ResizeObserver;
+  private resizeFrame: number | null = null;
   private dpr: number;
   private readonly lost: (event: Event) => void;
   private readonly restored: () => void;
@@ -38,7 +39,13 @@ export class SceneRenderer {
     canvas.addEventListener('webglcontextrestored', this.restored);
     host.append(canvas);
     this.createObjects();
-    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.resizeFrame !== null) return;
+      this.resizeFrame = requestAnimationFrame(() => {
+        this.resizeFrame = null;
+        this.resize();
+      });
+    });
     this.resizeObserver.observe(host);
     this.resize();
   }
@@ -75,7 +82,7 @@ export class SceneRenderer {
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     this.renderer.setPixelRatio(this.dpr);
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
@@ -112,6 +119,10 @@ export class SceneRenderer {
   }
   dispose() {
     this.resizeObserver.disconnect();
+    if (this.resizeFrame !== null) {
+      cancelAnimationFrame(this.resizeFrame);
+      this.resizeFrame = null;
+    }
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('webglcontextlost', this.lost);
     canvas.removeEventListener('webglcontextrestored', this.restored);
