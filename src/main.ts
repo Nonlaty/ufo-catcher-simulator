@@ -6,6 +6,7 @@ import { CrashWatch } from './core/crashWatch';
 import { runEnvironmentProbe } from './core/envProbe';
 import type { EnvironmentProbe } from './core/types';
 import { Hud } from './ui/hud';
+import { TaskOne } from './task1';
 
 const metrics = new Metrics();
 let scene: SceneRenderer | null = null;
@@ -16,6 +17,7 @@ let active = false;
 let lastDispose: ReturnType<SceneRenderer['disposeTest']> | null = null;
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, (name, value) => { void handleAction(name, value); });
 const watch = new CrashWatch(hud.log);
+const task = new TaskOne(() => scene, hud);
 hud.warning(watch.previous);
 
 window.addEventListener('error', event => hud.log(event.error?.stack ?? event.message ?? 'Window error', true));
@@ -25,7 +27,7 @@ function refresh() {
   const stats = metrics.recentStats();
   const gl = scene?.stats() ?? null;
   if (active) watch.update(stats.instantaneousFps, gl?.geometries ?? 0, gl?.textures ?? 0, hud.getLogs());
-  hud.update({ hz: runner?.hz ?? 120, dpr: scene?.getDpr() ?? 1, active, elapsed: watch.elapsed(), env, stats, gl });
+  hud.update({ hz: runner?.hz ?? 120, dpr: scene?.getDpr() ?? 1, active, elapsed: watch.elapsed(), env, stats, gl, task: task.state() });
 }
 
 async function probe() {
@@ -51,16 +53,17 @@ function report() {
     performance: metrics.report(),
     disposeTest: lastDispose,
     previousSession: watch.previous,
+    task1: task.report(),
     logs: hud.getLogs(),
   };
-  return '# UFO Catcher Task 0 Report\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
+  return '# UFO Catcher Task 1 Report\n\n' + task.table() + '\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
 }
 
 async function handleAction(name: string, value?: string) {
   try {
     switch (name) {
       case 'hz':
-        if (value === '120' || value === '240') runner?.setHz(Number(value) as 120 | 240);
+        if (value === '120' || value === '240') { task.hz=Number(value) as 120 | 240; runner?.setHz(task.hz); }
         break;
       case 'dpr':
         if (value) scene?.setDpr(Number(value));
@@ -84,6 +87,7 @@ async function handleAction(name: string, value?: string) {
       case 'crash': watch.simulateReload(); break;
       case 'previous-copy': await hud.copy('# Previous session\n\n```json\n' + JSON.stringify(watch.previous, null, 2) + '\n```'); break;
       case 'previous-clear': watch.clearPrevious(); hud.warning(null); break;
+      default: task.action(name,value);
     }
     refresh();
   } catch (error) { hud.log('操作エラー: ' + String(error), true); }
@@ -92,8 +96,8 @@ async function handleAction(name: string, value?: string) {
 try {
   scene = new SceneRenderer(document.querySelector<HTMLElement>('#scene')!, hud.log);
   runner = new FixedRunner(
-    time => scene!.update(time),
-    () => scene!.render(),
+    (_time, dt) => task.tick(dt),
+    alpha => { task.render(alpha); return scene!.render(); },
     () => scene!.stats(),
     sample => { if (active) metrics.add(sample); },
   );
@@ -110,5 +114,6 @@ watch.start();
 active = true;
 refresh();
 void probe();
+void task.init();
 // Refresh the HUD independently of the render rate.
 window.setInterval(refresh, 250);

@@ -1,8 +1,48 @@
+import type { Pose, VisualPart, Vec3 } from '../config/commonParams';
+import type { Strength } from '../config/engineTuning';
+
 export const PHYSICS_NA = 'N/A (Task 1+)' as const;
 
 export interface PhysicsAdapter {
   step(dt: number): void;
   dispose(): void;
+  reset(pattern: number, caseId: CaseId): void;
+  command(command: CraneCommand, dt: number): void;
+  poses(): Record<string, Pose>;
+  parts(): VisualPart[];
+  measure(): PhysicsStepMetrics;
+  parameters(): Record<string, number | string>;
+}
+export type CaseId = 'A' | 'B' | 'C' | 'D' | 'E';
+export interface CraneCommand {
+  x: number; z: number; y: 'hold' | 'down' | 'up';
+  left: number; right: number; strength: Strength;
+  targetY?: number;
+}
+export interface PhysicsStepMetrics {
+  stepMs: number; penetration: boolean; maxDepth: number; jointDev: number;
+  flyaway: boolean; forceY: number; friction: number | null; contacts: number;
+  forceMagnitude: number; maxForce: number; contactForce: Vec3; normalImpulse: number;
+  filteredForceY: number;
+  tipCrossing: boolean;
+  frictionPairs: Record<string, number>;
+  box: Pose; velocity: Vec3; angularSpeed: number; headY: number;
+  commandedY: number; stopped: boolean;
+  contactAudit: ContactDistanceSample[];
+}
+
+export interface ContactDistanceSample {
+  pair: string; step: number; timeSec: number;
+  contactDist: number | null; solverContactDist: number | null; currentDist: number | null;
+  normal: Vec3; solverPoint: Vec3 | null; currentPoint: Vec3 | null;
+}
+export interface ScenarioResult {
+  caseId: CaseId; pattern: number; strength: Strength; passed: boolean;
+  checks: Record<string, boolean>; values: Record<string, number | boolean | null>;
+  frictionPairs: Record<string, number>;
+  contactDistanceAudit: { phase: 'preparation' | 'test'; pair: string;
+    contactWorst: ContactDistanceSample | null; solverWorst: ContactDistanceSample | null;
+    currentWorst: ContactDistanceSample | null }[];
 }
 
 export interface WorkerProbe {
@@ -45,6 +85,7 @@ export interface FrameSample {
   substeps: number;
   hitLimit: boolean;
   gl: GLStats;
+  physicsSteps?: PhysicsStepMetrics[];
 }
 
 export interface LogEntry {

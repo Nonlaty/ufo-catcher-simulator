@@ -9,6 +9,7 @@ export interface HudState {
   env: EnvironmentProbe | null;
   stats: ReturnType<Metrics['recentStats']>;
   gl: GLStats | null;
+  task?: { label: string; status: string };
 }
 
 const fmt = (n: number | null | undefined, digits = 1) => n == null ? '—' : n.toFixed(digits);
@@ -23,8 +24,8 @@ export class Hud {
     this.root = root;
     root.innerHTML = `
       <section class="hud-panel" aria-label="計測 HUD">
-        <div class="eyebrow"><span class="signal"></span> SIMULATOR / TASK 0</div>
-        <h1>実行環境ベンチ</h1>
+        <div class="eyebrow"><span class="signal"></span> SIMULATOR / TASK 1</div>
+        <h1>橋渡し接触ベンチ</h1>
         <div class="mode" id="mode"></div>
         <div class="section-title">環境プローブ</div>
         <div class="env-list" id="env-list">検証中…</div>
@@ -42,6 +43,18 @@ export class Hud {
         <button data-action="probe">Re-run EnvProbe</button>
         <button class="primary" data-action="report">Copy Report</button>
         <button data-action="crash">異常終了の疑似テスト</button>
+        <details class="task-settings"><summary>試験設定</summary>
+          <div class="settings-body">
+            <label>Stage<select data-setting="stage"><option value="A">A · Baseline</option><option value="B">B · Tuned</option></select></label>
+            <label>爪厚<select data-setting="thickness"><option value="2">2 mm</option><option value="5">5 mm</option></select></label>
+            <label>ケース<select data-setting="caseId">${['A','B','C','D','E'].map(v=>`<option value="${v}">T1-${v}</option>`).join('')}</select></label>
+            <label>摂動<select data-setting="pattern">${[0,1,2,3,4].map(v=>`<option value="${v}">P${v}</option>`).join('')}</select></label>
+            <label>推力<select data-setting="strength"><option value="0">弱</option><option value="1" selected>中</option><option value="2">強</option></select></label>
+            <button data-action="single">Run Case</button><button data-action="suite">Run T1 Suite</button>
+            <button data-action="manual">Manual</button><button data-action="idle">停止 / Reset</button><button data-action="results">試験結果</button>
+            <button data-action="wire">Wireframe / CoM</button>
+          </div>
+        </details>
       </nav>
       <dialog id="log-dialog"><header><h2>エラーログ</h2><button data-action="close-log">閉じる</button></header><pre id="log-text"></pre></dialog>
       <dialog id="report-dialog"><header><h2>レポートをコピー</h2><button data-action="close-report">閉じる</button></header>
@@ -61,6 +74,13 @@ export class Hud {
     for (const name of ['hz', 'dpr']) {
       this.el<HTMLSelectElement>(name).addEventListener('change', event => this.action(name, (event.target as HTMLSelectElement).value));
     }
+    for (const select of root.querySelectorAll<HTMLSelectElement>('[data-setting]')) {
+      select.addEventListener('change', () => this.action('setting', select.dataset.setting + ':' + select.value));
+    }
+  }
+  setSetting(name: string, value: string, disabled = false) {
+    const select = this.root.querySelector<HTMLSelectElement>(`[data-setting="${name}"]`);
+    if (select) { select.value = value; select.disabled = disabled; }
   }
   private el<T extends HTMLElement = HTMLElement>(id: string): T { return this.root.querySelector<T>('#' + id)!; }
   setDpr(value: number) {
@@ -95,7 +115,7 @@ export class Hud {
   }
   update(state: HudState) {
     const { env, stats, gl } = state;
-    this.el('mode').textContent = `${state.active ? '計測中' : '計測停止'} · ${state.hz} Hz · DPR ${state.dpr.toFixed(1)}`;
+    this.el('mode').textContent = `${state.active ? '計測中' : '計測停止'} · ${state.hz} Hz · DPR ${state.dpr.toFixed(1)}` + (state.task ? '\n' + state.task.label + ' · ' + state.task.status : '');
     this.el('session').textContent = state.active ? 'Stop Session' : 'Start Session';
     const envList = this.el('env-list');
     if (env) {
@@ -118,7 +138,11 @@ export class Hud {
       ['SubstepsClamp', String(stats.maxSubstepsReached)],
       ['Render ms', fmt(stats.renderMs, 2)],
       ['GLMem geo / tex / calls', gl ? `${gl.geometries} / ${gl.textures} / ${gl.calls}` : '—'],
-      ['PhysicsCheck', PHYSICS_NA],
+      ['Physics step avg / p95 / max', typeof stats.physics.stepMs === 'string' ? PHYSICS_NA : [stats.physics.stepMs.avg,stats.physics.stepMs.p95,stats.physics.stepMs.max].map(n=>fmt(n,2)).join(' / ') + ' ms'],
+      ['Frame physics avg / p95', typeof stats.physics.frameMs === 'string' ? '—' : [stats.physics.frameMs.avg,stats.physics.frameMs.p95].map(n=>fmt(n,2)).join(' / ') + ' ms'],
+      ['Penetrations / Flyaways', `${stats.physics.penetrations} / ${stats.physics.flyaways}`],
+      ['MaxJointDev (mm)', typeof stats.physics.jointDeviation === 'number' ? fmt(stats.physics.jointDeviation,2) : PHYSICS_NA],
+      ['Friction', fmt(stats.physics.lastFriction,2)],
       ['経過時間', duration(state.elapsed)],
     ];
     this.el('readings').innerHTML = rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');

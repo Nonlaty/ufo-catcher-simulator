@@ -1,4 +1,4 @@
-import type { FrameSample, GLStats } from './types';
+import type { FrameSample, GLStats, PhysicsStepMetrics } from './types';
 
 export const MAX_SUBSTEPS = 5;
 export const MAX_FRAME_DT = 0.05;
@@ -13,8 +13,8 @@ export class FixedRunner {
   private running = false;
 
   constructor(
-    private readonly update: (time: number) => void,
-    private readonly render: () => number,
+    private readonly update: (time: number, dt: number) => PhysicsStepMetrics | undefined,
+    private readonly render: (alpha: number) => number,
     private readonly gl: () => GLStats,
     private readonly sample: (sample: FrameSample) => void,
   ) {}
@@ -33,17 +33,19 @@ export class FixedRunner {
     this.accumulator += Math.min(frameMs / 1000, MAX_FRAME_DT);
     const dt = 1 / this.hz;
     let substeps = 0;
+    const physicsSteps: PhysicsStepMetrics[] = [];
     while (this.accumulator >= dt && substeps < MAX_SUBSTEPS) {
       this.time += dt;
-      this.update(this.time);
+      const measurement = this.update(this.time, dt);
+      if (measurement) physicsSteps.push(measurement);
       this.accumulator -= dt;
       substeps++;
     }
     const hitLimit = substeps === MAX_SUBSTEPS;
     // Drop whole overdue steps while retaining the fractional interpolation remainder.
     if (hitLimit && this.accumulator >= dt) this.accumulator %= dt;
-    const renderMs = this.render();
-    if (frameMs > 0) this.sample({ frameMs, renderMs, substeps, hitLimit, gl: this.gl() });
+    const renderMs = this.render(this.accumulator/dt);
+    if (frameMs > 0) this.sample({ frameMs, renderMs, substeps, hitLimit, gl: this.gl(), physicsSteps });
   };
   setHz(hz: 120 | 240) { this.hz = hz; this.resetClock(); }
   start() {

@@ -9,6 +9,10 @@ function summarize(samples: readonly FrameSample[]) {
   const long20 = frames.filter(n => n > 20).length;
   const long33 = frames.filter(n => n > 33.3).length;
   const last = samples[samples.length - 1];
+  const steps = samples.flatMap(s => s.physicsSteps ?? []);
+  const stepTimes = steps.map(s => s.stepMs).sort((a,b) => a-b);
+  const framePhysics = samples.filter(s => s.physicsSteps?.length).map(s => s.physicsSteps!.reduce((a,b) => a+b.stepMs,0)).sort((a,b)=>a-b);
+  const mean = (a: number[]) => a.length ? a.reduce((s,n)=>s+n,0)/a.length : null;
   return {
     frames: frames.length,
     averageFps: total ? frames.length * 1000 / total : null,
@@ -22,7 +26,14 @@ function summarize(samples: readonly FrameSample[]) {
     maxSubstepsReached: samples.filter(s => s.hitLimit).length,
     renderMs: samples.length ? samples.reduce((sum, s) => sum + s.renderMs, 0) / samples.length : null,
     lastGl: last?.gl ?? null,
-    physics: { stepMs: PHYSICS_NA, penetrations: PHYSICS_NA, jointDeviation: PHYSICS_NA, flyaways: PHYSICS_NA },
+    physics: steps.length ? {
+      stepMs: { avg: mean(stepTimes), p95: stepTimes[Math.ceil(stepTimes.length*.95)-1], max: stepTimes.at(-1) },
+      frameMs: { avg: mean(framePhysics), p95: framePhysics[Math.ceil(framePhysics.length*.95)-1] },
+      penetrations: steps.filter(s=>s.penetration).length,
+      jointDeviation: steps.reduce((max,s)=>Math.max(max,s.jointDev),0)*1000,
+      flyaways: steps.filter(s=>s.flyaway).length,
+      lastFriction: steps.at(-1)?.friction ?? null,
+    } : { stepMs: PHYSICS_NA, frameMs: PHYSICS_NA, penetrations: PHYSICS_NA, jointDeviation: PHYSICS_NA, flyaways: PHYSICS_NA, lastFriction: null },
   };
 }
 

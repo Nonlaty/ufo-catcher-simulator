@@ -1,11 +1,22 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GLStats } from './types';
+import type { Pose, Shape, VisualPart } from '../config/commonParams';
+import { common } from '../config/commonParams';
 
 export class SceneRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(38, 1, 0.1, 20);
   private readonly moving = new THREE.Group();
+  private readonly bridge = new THREE.Group();
+  private bridgeParts: VisualPart[] | null = null;
+  private bodyGroups = new Map<string, THREE.Group>();
+  private overlays: THREE.Object3D[] = [];
+  private showOverlay = false;
+  private lastPoses: Record<string, Pose> = {};
+  private readonly v = new THREE.Vector3();
+  private readonly q = new THREE.Quaternion();
   private readonly light = new THREE.DirectionalLight(0xfff1d6, 3);
   private resources: (THREE.BufferGeometry | THREE.Material)[] = [];
   private readonly resizeObserver: ResizeObserver;
@@ -32,7 +43,7 @@ export class SceneRenderer {
     Object.assign(this.light.shadow.camera, { left: -0.5, right: 0.5, top: 0.5, bottom: -0.5, near: 0.1, far: 3 });
     this.light.shadow.camera.updateProjectionMatrix();
     this.light.shadow.bias = -0.0003;
-    this.scene.add(this.light, new THREE.HemisphereLight(0xc4dcff, 0x46536a, 1.7), this.moving);
+    this.scene.add(this.light, new THREE.HemisphereLight(0xc4dcff, 0x46536a, 1.7), this.moving, this.bridge);
     this.lost = event => { event.preventDefault(); log('WebGL context lost', true); };
     this.restored = () => log('WebGL context restored');
     canvas.addEventListener('webglcontextlost', this.lost);
@@ -61,6 +72,33 @@ export class SceneRenderer {
   }
 
   private createObjects() {
+    if (this.bridgeParts) {
+      const geometry = (s: Shape): THREE.BufferGeometry => s.kind === 'capsule'
+        ? new THREE.CapsuleGeometry(s.radius, 2*s.halfHeight, 6, 16)
+        : s.radius ? new RoundedBoxGeometry(2*s.half.x, 2*s.half.y, 2*s.half.z, 3, s.radius)
+          : new THREE.BoxGeometry(2*s.half.x, 2*s.half.y, 2*s.half.z);
+      for (const part of this.bridgeParts) {
+        let group = this.bodyGroups.get(part.body);
+        if (!group) {
+          group = new THREE.Group();
+          this.bodyGroups.set(part.body, group);
+          this.bridge.add(group);
+        }
+        const visual = this.mesh(geometry(part.visualShape ?? part.shape),
+          new THREE.MeshStandardMaterial({ color: part.color, roughness: .55 }), group, 0, 0, 0);
+        visual.position.set(part.offset.x,part.offset.y,part.offset.z);
+        if (part.visualOffset) visual.position.add(this.v.set(part.visualOffset.x,part.visualOffset.y,part.visualOffset.z));
+        visual.quaternion.set(part.rotation.x,part.rotation.y,part.rotation.z,part.rotation.w);
+        const wire = this.mesh(geometry(part.shape), new THREE.MeshBasicMaterial({ color: 0x61f4d1, wireframe: true, transparent: true, opacity: .65 }), group, 0, 0, 0);
+        wire.position.set(part.offset.x,part.offset.y,part.offset.z);
+        wire.quaternion.copy(visual.quaternion);
+        wire.castShadow = false; wire.visible = this.showOverlay; this.overlays.push(wire);
+      }
+      const marker = this.mesh(new THREE.SphereGeometry(.006, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4060 }), this.bodyGroups.get('box')!, common.boxCom.x,common.boxCom.y,common.boxCom.z);
+      marker.visible = this.showOverlay; marker.castShadow = false; this.overlays.push(marker);
+      this.syncPoses(this.lastPoses);
+      return;
+    }
     this.mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x34465a, roughness: 0.85 }), this.scene, 0, 0, 0).rotation.x = -Math.PI / 2;
     for (const x of [-0.19, 0.19]) {
       const bar = this.mesh(new THREE.CapsuleGeometry(0.025, 0.48, 6, 16), new THREE.MeshStandardMaterial({ color: 0xaac5db, metalness: 0.65, roughness: 0.25 }), this.scene, x, 0.055, 0);
@@ -74,6 +112,7 @@ export class SceneRenderer {
       if (child instanceof THREE.Mesh) this.scene.remove(child);
     }
     this.moving.clear();
+    this.bridge.clear(); this.bodyGroups.clear(); this.overlays = [];
     for (const resource of this.resources) resource.dispose();
     this.resources = [];
   }
@@ -88,6 +127,23 @@ export class SceneRenderer {
   }
 
   setDpr(dpr: number) { this.dpr = dpr; this.resize(); }
+  setBridge(parts: VisualPart[]) {
+    this.clearObjects(); this.bridgeParts = parts;
+    this.camera.position.set(1.05,.9,1.25); this.camera.lookAt(0,.28,0);
+    this.createObjects();
+  }
+  setOverlay(show: boolean) { this.showOverlay = show; for (const item of this.overlays) item.visible = show; }
+  syncPoses(current: Record<string, Pose>, previous?: Record<string, Pose>, alpha = 1) {
+    this.lastPoses = current;
+    for (const [id, group] of this.bodyGroups) {
+      const end = current[id]; if (!end) continue;
+      const start = previous?.[id] ?? end;
+      group.position.set(start.position.x,start.position.y,start.position.z)
+        .lerp(this.v.set(end.position.x,end.position.y,end.position.z),alpha);
+      group.quaternion.set(start.rotation.x,start.rotation.y,start.rotation.z,start.rotation.w)
+        .slerp(this.q.set(end.rotation.x,end.rotation.y,end.rotation.z,end.rotation.w),alpha);
+    }
+  }
   getDpr() { return this.dpr; }
   update(time: number) {
     this.moving.position.y = 0.14 + Math.sin(time * 1.6) * 0.025;
