@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-simd": "0.21.0",
+    "jolt-physics": "1.1.2",
     "three": "^0.175.0"
   },
   "devDependencies": {

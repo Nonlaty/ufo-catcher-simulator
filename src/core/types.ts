@@ -2,6 +2,7 @@ import type { Pose, VisualPart, Vec3 } from '../config/commonParams';
 import type { Strength } from '../config/engineTuning';
 
 export const PHYSICS_NA = 'N/A (Task 1+)' as const;
+export type EngineId = 'rapier' | 'jolt';
 
 export interface PhysicsAdapter {
   step(dt: number): void;
@@ -12,6 +13,7 @@ export interface PhysicsAdapter {
   parts(): VisualPart[];
   measure(): PhysicsStepMetrics;
   parameters(): Record<string, number | string>;
+  auditInfo?(): Record<string, unknown>;
 }
 export type CaseId = 'A' | 'B' | 'C' | 'D' | 'E';
 export interface CraneCommand {

@@ -24,7 +24,7 @@ export class Hud {
     this.root = root;
     root.innerHTML = `
       <section class="hud-panel" aria-label="計測 HUD">
-        <div class="eyebrow"><span class="signal"></span> SIMULATOR / TASK 1</div>
+        <div class="eyebrow"><span class="signal"></span> SIMULATOR / T1 BENCH</div>
         <h1>橋渡し接触ベンチ</h1>
         <div class="mode" id="mode"></div>
         <div class="section-title">環境プローブ</div>
@@ -45,6 +45,7 @@ export class Hud {
         <button data-action="crash">異常終了の疑似テスト</button>
         <details class="task-settings"><summary>試験設定</summary>
           <div class="settings-body">
+            <label>Engine<select data-setting="engine"><option value="rapier">Rapier</option><option value="jolt">Jolt</option></select></label>
             <label>Stage<select data-setting="stage"><option value="A">A · Baseline</option><option value="B">B · Tuned</option></select></label>
             <label>爪厚<select data-setting="thickness"><option value="2">2 mm</option><option value="5">5 mm</option></select></label>
             <label>ケース<select data-setting="caseId">${['A','B','C','D','E'].map(v=>`<option value="${v}">T1-${v}</option>`).join('')}</select></label>

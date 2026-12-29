@@ -17,7 +17,7 @@ let active = false;
 let lastDispose: ReturnType<SceneRenderer['disposeTest']> | null = null;
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, (name, value) => { void handleAction(name, value); });
 const watch = new CrashWatch(hud.log);
-const task = new TaskOne(() => scene, hud);
+const task = new TaskOne(() => scene, hud, new URLSearchParams(location.search).get('engine')==='jolt'?'jolt':'rapier');
 hud.warning(watch.previous);
 
 window.addEventListener('error', event => hud.log(event.error?.stack ?? event.message ?? 'Window error', true));
@@ -56,7 +56,7 @@ function report() {
     task1: task.report(),
     logs: hud.getLogs(),
   };
-  return '# UFO Catcher Task 1 Report\n\n' + task.table() + '\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
+  return '# UFO Catcher T1 Report\n\n' + task.table() + '\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
 }
 
 async function handleAction(name: string, value?: string) {
