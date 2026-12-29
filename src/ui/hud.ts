@@ -9,7 +9,10 @@ export interface HudState {
   env: EnvironmentProbe | null;
   stats: ReturnType<Metrics['recentStats']>;
   gl: GLStats | null;
-  task?: { label: string; status: string };
+  task?: { label: string; status: string; plush?: {
+    compressionMm:number; jointDevMm:number; forceY:number; residual:number;
+    step:{avg:number|null;p95:number|null;max:number|null}; frame:{avg:number|null;p95:number|null;max:number|null};
+  } };
 }
 
 const fmt = (n: number | null | undefined, digits = 1) => n == null ? '—' : n.toFixed(digits);
@@ -24,8 +27,8 @@ export class Hud {
     this.root = root;
     root.innerHTML = `
       <section class="hud-panel" aria-label="計測 HUD">
-        <div class="eyebrow"><span class="signal"></span> SIMULATOR / T1 BENCH</div>
-        <h1>橋渡し接触ベンチ</h1>
+        <div class="eyebrow"><span class="signal"></span> SIMULATOR / PHYSICS BENCH</div>
+        <h1 id="bench-title">橋渡し接触ベンチ</h1>
         <div class="mode" id="mode"></div>
         <div class="section-title">環境プローブ</div>
         <div class="env-list" id="env-list">検証中…</div>
@@ -45,13 +48,25 @@ export class Hud {
         <button data-action="crash">異常終了の疑似テスト</button>
         <details class="task-settings"><summary>試験設定</summary>
           <div class="settings-body">
+            <label>試験<select data-setting="test"><option value="t1">試験1 · 橋渡し</option><option value="t2">試験2 · 3本爪</option></select></label>
+            <div class="settings-group" data-suite="t1">
             <label>Engine<select data-setting="engine"><option value="rapier">Rapier</option><option value="jolt">Jolt</option></select></label>
             <label>Stage<select data-setting="stage"><option value="A">A · Baseline</option><option value="B">B · Tuned</option></select></label>
             <label>爪厚<select data-setting="thickness"><option value="2">2 mm</option><option value="5">5 mm</option></select></label>
             <label>ケース<select data-setting="caseId">${['A','B','C','D','E'].map(v=>`<option value="${v}">T1-${v}</option>`).join('')}</select></label>
             <label>摂動<select data-setting="pattern">${[0,1,2,3,4].map(v=>`<option value="${v}">P${v}</option>`).join('')}</select></label>
             <label>推力<select data-setting="strength"><option value="0">弱</option><option value="1" selected>中</option><option value="2">強</option></select></label>
-            <button data-action="single">Run Case</button><button data-action="suite">Run T1 Suite</button>
+            </div>
+            <div class="settings-group" data-suite="t2" hidden>
+              <label>Engine<select data-setting="plushEngine" disabled><option>Jolt</option></select></label>
+              <label>爪表面<select data-setting="cap"><option value="metal">素金属</option><option value="silicone">シリコン</option></select></label>
+              <label>配置数<select data-setting="count"><option value="1">1体</option><option value="3">3体山積み</option></select></label>
+              <label>爪配置<select data-setting="azimuth"><option value="0">0°</option><option value="60">60°</option></select></label>
+              <label>ケース<select data-setting="plushCase"><option value="A">T2-A</option><option value="B">T2-B</option><option value="C">T2-C</option></select></label>
+              <label>摂動<select data-setting="plushPattern">${[0,1,2,3,4].map(v=>`<option value="${v}">P${v}</option>`).join('')}</select></label>
+              <button data-action="stress">Stress Loop (60s)</button>
+            </div>
+            <button data-action="single">Run Case</button><button data-action="suite" id="suite-button">Run T1 Suite</button>
             <button data-action="manual">Manual</button><button data-action="idle">停止 / Reset</button><button data-action="results">試験結果</button>
             <button data-action="wire">Wireframe / CoM</button>
           </div>
@@ -82,6 +97,12 @@ export class Hud {
   setSetting(name: string, value: string, disabled = false) {
     const select = this.root.querySelector<HTMLSelectElement>(`[data-setting="${name}"]`);
     if (select) { select.value = value; select.disabled = disabled; }
+  }
+  setTest(test: 't1' | 't2') {
+    this.setSetting('test', test);
+    for (const group of this.root.querySelectorAll<HTMLElement>('[data-suite]')) group.hidden = group.dataset.suite !== test;
+    this.el('bench-title').textContent = test === 't1' ? '橋渡し接触ベンチ' : '3本爪把持ベンチ';
+    this.el('suite-button').textContent = test === 't1' ? 'Run T1 Suite' : 'Run T2 Suite';
   }
   private el<T extends HTMLElement = HTMLElement>(id: string): T { return this.root.querySelector<T>('#' + id)!; }
   setDpr(value: number) {
@@ -131,6 +152,7 @@ export class Hud {
     }
     this.el('fps').textContent = fmt(stats.averageFps);
     this.el('low').textContent = '1% low ' + fmt(stats.onePercentLowFps);
+    const plush = state.task?.plush;
     const rows = [
       ['瞬時 FPS', fmt(stats.instantaneousFps)],
       ['Frame p50 / p95 / p99', [stats.frameMs.p50, stats.frameMs.p95, stats.frameMs.p99].map(n => fmt(n)).join(' / ') + ' ms'],
@@ -139,11 +161,16 @@ export class Hud {
       ['SubstepsClamp', String(stats.maxSubstepsReached)],
       ['Render ms', fmt(stats.renderMs, 2)],
       ['GLMem geo / tex / calls', gl ? `${gl.geometries} / ${gl.textures} / ${gl.calls}` : '—'],
-      ['Physics step avg / p95 / max', typeof stats.physics.stepMs === 'string' ? PHYSICS_NA : [stats.physics.stepMs.avg,stats.physics.stepMs.p95,stats.physics.stepMs.max].map(n=>fmt(n,2)).join(' / ') + ' ms'],
-      ['Frame physics avg / p95', typeof stats.physics.frameMs === 'string' ? '—' : [stats.physics.frameMs.avg,stats.physics.frameMs.p95].map(n=>fmt(n,2)).join(' / ') + ' ms'],
-      ['Penetrations / Flyaways', `${stats.physics.penetrations} / ${stats.physics.flyaways}`],
-      ['MaxJointDev (mm)', typeof stats.physics.jointDeviation === 'number' ? fmt(stats.physics.jointDeviation,2) : PHYSICS_NA],
-      ['Friction', fmt(stats.physics.lastFriction,2)],
+      ['Physics step avg / p95 / max', plush ? [plush.step.avg,plush.step.p95,plush.step.max].map(n=>fmt(n,2)).join(' / ')+' ms' : typeof stats.physics.stepMs === 'string' ? PHYSICS_NA : [stats.physics.stepMs.avg,stats.physics.stepMs.p95,stats.physics.stepMs.max].map(n=>fmt(n,2)).join(' / ') + ' ms'],
+      ['Frame physics avg / p95', plush ? [plush.frame.avg,plush.frame.p95].map(n=>fmt(n,2)).join(' / ')+' ms' : typeof stats.physics.frameMs === 'string' ? '—' : [stats.physics.frameMs.avg,stats.physics.frameMs.p95].map(n=>fmt(n,2)).join(' / ') + ' ms'],
+      ...(plush ? [
+        ['圧縮変位 / Joint deviation',fmt(plush.compressionMm,2)+' / '+fmt(plush.jointDevMm,2)+' mm'],
+        ['接触力中央値 / 非接触残差',fmt(plush.forceY,2)+' / '+fmt(plush.residual,2)+' N'],
+      ] : [
+        ['Penetrations / Flyaways', `${stats.physics.penetrations} / ${stats.physics.flyaways}`],
+        ['MaxJointDev (mm)', typeof stats.physics.jointDeviation === 'number' ? fmt(stats.physics.jointDeviation,2) : PHYSICS_NA],
+        ['Friction', fmt(stats.physics.lastFriction,2)],
+      ]),
       ['経過時間', duration(state.elapsed)],
     ];
     this.el('readings').innerHTML = rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');

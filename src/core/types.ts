@@ -3,6 +3,27 @@ import type { Strength } from '../config/engineTuning';
 
 export const PHYSICS_NA = 'N/A (Task 1+)' as const;
 export type EngineId = 'rapier' | 'jolt';
+export type TestSuiteId = 't1' | 't2';
+
+export interface PlushStepMetrics {
+  stepMs: number; com: Vec3; centers: Vec3[]; velocity: Vec3; headY: number; stopped: boolean;
+  compressionMm: number; jointDevMm: number; speed: number; maxPartSpeed: number; finite: boolean;
+  enclosed: boolean; sideContact: boolean; clawContact: boolean; recoveryRatio: number;
+  initialContactDepthMm: number; contactDepthMm: number;
+  forceY: number; filteredForceY: number; nonContactResidualN: number;
+  hingeAngles: number[];
+}
+export interface PlushResult {
+  caseId: import('../config/plushParams').PlushCase; pattern: number; passed: boolean;
+  checks: Record<string, boolean>; finalCom: Vec3; values: Record<string, number|null>;
+}
+export interface PlushAdapter {
+  reset(pattern: number, count: import('../config/plushParams').PlushCount, offsetX: number): void;
+  command(command: import('../config/plushScenarios').PlushCommand): void;
+  captureRest():void;
+  step(dt: number): void; measure(): PlushStepMetrics; poses(): Record<string, import('../config/commonParams').Pose>;
+  parts(): import('../config/commonParams').VisualPart[]; auditInfo(): Record<string, unknown>; dispose(): void;
+}
 
 export interface PhysicsAdapter {
   step(dt: number): void;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { GLStats } from './types';
-import type { Pose, Shape, VisualPart } from '../config/commonParams';
+import type { Pose, Shape, Vec3, VisualPart } from '../config/commonParams';
 import { common } from '../config/commonParams';
 
 export class SceneRenderer {
@@ -11,8 +11,10 @@ export class SceneRenderer {
   private readonly moving = new THREE.Group();
   private readonly bridge = new THREE.Group();
   private bridgeParts: VisualPart[] | null = null;
+  private plushScene = false;
   private bodyGroups = new Map<string, THREE.Group>();
   private overlays: THREE.Object3D[] = [];
+  private plushMarkers: THREE.Mesh[] = [];
   private showOverlay = false;
   private lastPoses: Record<string, Pose> = {};
   private readonly v = new THREE.Vector3();
@@ -84,8 +86,10 @@ export class SceneRenderer {
           this.bodyGroups.set(part.body, group);
           this.bridge.add(group);
         }
+        const shield = this.plushScene && part.id === 'shield';
         const visual = this.mesh(geometry(part.visualShape ?? part.shape),
-          new THREE.MeshStandardMaterial({ color: part.color, roughness: .55 }), group, 0, 0, 0);
+          new THREE.MeshStandardMaterial({ color: part.color, roughness: .55,
+            transparent: shield, opacity: shield ? .12 : 1, depthWrite: !shield }), group, 0, 0, 0);
         visual.position.set(part.offset.x,part.offset.y,part.offset.z);
         if (part.visualOffset) visual.position.add(this.v.set(part.visualOffset.x,part.visualOffset.y,part.visualOffset.z));
         visual.quaternion.set(part.rotation.x,part.rotation.y,part.rotation.z,part.rotation.w);
@@ -93,9 +97,25 @@ export class SceneRenderer {
         wire.position.set(part.offset.x,part.offset.y,part.offset.z);
         wire.quaternion.copy(visual.quaternion);
         wire.castShadow = false; wire.visible = this.showOverlay; this.overlays.push(wire);
+        if (shield) {
+          const geometryEdge = new THREE.EdgesGeometry(visual.geometry);
+          const materialEdge = new THREE.LineBasicMaterial({ color: 0x9cdef5, transparent: true, opacity: .8 });
+          this.resources.push(geometryEdge, materialEdge);
+          const edge = new THREE.LineSegments(geometryEdge, materialEdge);
+          edge.position.copy(visual.position); edge.quaternion.copy(visual.quaternion); group.add(edge);
+        }
       }
-      const marker = this.mesh(new THREE.SphereGeometry(.006, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4060 }), this.bodyGroups.get('box')!, common.boxCom.x,common.boxCom.y,common.boxCom.z);
-      marker.visible = this.showOverlay; marker.castShadow = false; this.overlays.push(marker);
+      const markerFor = (body: string, position: {x:number;y:number;z:number}, radius: number) => {
+        const marker = this.mesh(new THREE.SphereGeometry(radius, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4060 }), this.bodyGroups.get(body)!, position.x,position.y,position.z);
+        marker.visible = this.showOverlay; marker.castShadow = false; this.overlays.push(marker);
+      };
+      if (this.plushScene) {
+        for (const body of this.bodyGroups.keys()) if (body.endsWith('-core')) {
+          const marker=this.mesh(new THREE.SphereGeometry(.003,12,8),new THREE.MeshBasicMaterial({color:0xff4060}),this.bridge,0,0,0);
+          marker.visible=this.showOverlay; marker.castShadow=false;
+          this.plushMarkers.push(marker); this.overlays.push(marker);
+        }
+      } else if (this.bodyGroups.has('box')) markerFor('box',common.boxCom,.006);
       this.syncPoses(this.lastPoses);
       return;
     }
@@ -112,7 +132,7 @@ export class SceneRenderer {
       if (child instanceof THREE.Mesh) this.scene.remove(child);
     }
     this.moving.clear();
-    this.bridge.clear(); this.bodyGroups.clear(); this.overlays = [];
+    this.bridge.clear(); this.bodyGroups.clear(); this.overlays = []; this.plushMarkers=[];
     for (const resource of this.resources) resource.dispose();
     this.resources = [];
   }
@@ -128,11 +148,19 @@ export class SceneRenderer {
 
   setDpr(dpr: number) { this.dpr = dpr; this.resize(); }
   setBridge(parts: VisualPart[]) {
-    this.clearObjects(); this.bridgeParts = parts;
+    this.clearObjects(); this.bridgeParts = parts; this.plushScene = false;
     this.camera.position.set(1.05,.9,1.25); this.camera.lookAt(0,.28,0);
     this.createObjects();
   }
+  setPlush(parts: VisualPart[]) {
+    this.clearObjects(); this.bridgeParts = parts; this.plushScene = true;
+    this.camera.position.set(.60,.53,.72); this.camera.lookAt(0,.12,0);
+    this.createObjects();
+  }
   setOverlay(show: boolean) { this.showOverlay = show; for (const item of this.overlays) item.visible = show; }
+  syncPlushCom(centers:Vec3[]) {
+    this.plushMarkers.forEach((marker,i)=>{ const p=centers[i]; if (p) marker.position.set(p.x,p.y,p.z); });
+  }
   syncPoses(current: Record<string, Pose>, previous?: Record<string, Pose>, alpha = 1) {
     this.lastPoses = current;
     for (const [id, group] of this.bodyGroups) {

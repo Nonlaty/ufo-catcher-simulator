@@ -8,6 +8,7 @@ export class ManualControls {
   private x = 0;
   private z = 0;
   private readonly panel: HTMLElement;
+  private readonly listeners = new AbortController();
   constructor(host: HTMLElement, private readonly reset: () => void) {
     this.panel = document.createElement('section');
     this.panel.className = 'manual-controls'; this.panel.hidden = true;
@@ -26,9 +27,9 @@ export class ManualControls {
       if (!this.enabled || (event.target instanceof HTMLElement && ['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName))) return;
       const key = map[event.key] ?? map[event.key.toLowerCase()];
       if (key) { event.preventDefault(); if (!event.repeat) this.press(key); }
-    });
-    window.addEventListener('keyup', event => { const key = map[event.key] ?? map[event.key.toLowerCase()]; if (key) this.held.delete(key); });
-    window.addEventListener('blur',()=>this.held.clear());
+    }, { signal: this.listeners.signal });
+    window.addEventListener('keyup', event => { const key = map[event.key] ?? map[event.key.toLowerCase()]; if (key) this.held.delete(key); }, { signal: this.listeners.signal });
+    window.addEventListener('blur',()=>this.held.clear(), { signal: this.listeners.signal });
   }
   private press(key: string) {
     if (this.held.has(key)) return;
@@ -37,6 +38,7 @@ export class ManualControls {
     if (key === 'Reset') { this.x=0; this.z=0; this.closed=false; this.held.clear(); this.reset(); }
   }
   enable(on: boolean) { this.enabled=on; this.panel.hidden=!on; this.held.clear(); }
+  dispose() { this.listeners.abort(); this.panel.remove(); this.held.clear(); }
   command(dt: number): CraneCommand {
     this.x = Math.max(-.3,Math.min(.3,this.x + ((this.held.has('X+')?1:0)-(this.held.has('X-')?1:0))*c.gantrySpeed*dt));
     this.z = Math.max(-.25,Math.min(.25,this.z + ((this.held.has('Z+')?1:0)-(this.held.has('Z-')?1:0))*c.gantrySpeed*dt));

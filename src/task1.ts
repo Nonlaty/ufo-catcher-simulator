@@ -152,6 +152,10 @@ export class TaskOne {
     this.scene()?.syncPoses(this.current,this.previous,alpha);
   }
   hz: 120 | 240 = 120;
+  dispose() {
+    ++this.generation; this.adapter?.dispose(); this.adapter=undefined;
+    this.manual.dispose(); this.run=undefined; this.queue=[];
+  }
   state() { return { label: `${this.engine==='rapier'?'Rapier '+(this.loadInfo?.version??''):'Jolt '+(this.joltInfo?.version??'')} · Stage ${this.stage} · ${this.hz}Hz · ${this.stage==='A'?2:this.thickness} mm · T1-${this.trial.caseId} P${this.trial.pattern}`, status: this.status }; }
   table() {
     return ['| Case | Pattern | Strength | PASS | Depth mm | Joint mm | Flyaway | Step avg ms |',

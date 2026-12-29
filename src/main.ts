@@ -7,6 +7,8 @@ import { runEnvironmentProbe } from './core/envProbe';
 import type { EnvironmentProbe } from './core/types';
 import { Hud } from './ui/hud';
 import { TaskOne } from './task1';
+import { TaskTwo } from './task2';
+import type { TestSuiteId } from './core/types';
 
 const metrics = new Metrics();
 let scene: SceneRenderer | null = null;
@@ -17,7 +19,11 @@ let active = false;
 let lastDispose: ReturnType<SceneRenderer['disposeTest']> | null = null;
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, (name, value) => { void handleAction(name, value); });
 const watch = new CrashWatch(hud.log);
-const task = new TaskOne(() => scene, hud, new URLSearchParams(location.search).get('engine')==='jolt'?'jolt':'rapier');
+const query = new URLSearchParams(location.search);
+let test:TestSuiteId = query.get('test')==='t2'?'t2':'t1';
+let bridgeEngine:'rapier'|'jolt' = query.get('engine')==='jolt'?'jolt':'rapier';
+let task:TaskOne|TaskTwo = test==='t2' ? new TaskTwo(() => scene,hud) : new TaskOne(() => scene,hud,bridgeEngine);
+hud.setTest(test);
 hud.warning(watch.previous);
 
 window.addEventListener('error', event => hud.log(event.error?.stack ?? event.message ?? 'Window error', true));
@@ -53,15 +59,39 @@ function report() {
     performance: metrics.report(),
     disposeTest: lastDispose,
     previousSession: watch.previous,
-    task1: task.report(),
+    [test === 't1' ? 'task1' : 'task2']: task.report(),
     logs: hud.getLogs(),
   };
-  return '# UFO Catcher T1 Report\n\n' + task.table() + '\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
+  return '# UFO Catcher ' + test.toUpperCase() + ' Report\n\n' + task.table() + '\n\n```json\n' + JSON.stringify(data, null, 2) + '\n```';
+}
+
+async function switchTest(next:TestSuiteId) {
+  if (next===test) return;
+  if (task instanceof TaskOne) bridgeEngine=task.engine;
+  task.dispose();
+  test=next;
+  // Release the previous scene's GPU resources before loading the new world.
+  scene?.setPlush([]);
+  task=next==='t2'?new TaskTwo(()=>scene,hud):new TaskOne(()=>scene,hud,bridgeEngine);
+  runner?.setHz(task.hz);
+  const hzSelect=document.querySelector<HTMLSelectElement>('#hz');
+  if (hzSelect) hzSelect.value=String(task.hz);
+  hud.setTest(next);
+  const url=new URL(location.href); url.searchParams.set('test',next);
+  if (next==='t2') url.searchParams.set('engine','jolt');
+  else url.searchParams.set('engine',bridgeEngine);
+  history.replaceState(null,'',url);
+  refresh();
+  await task.init();
 }
 
 async function handleAction(name: string, value?: string) {
   try {
     switch (name) {
+      case 'setting':
+        if (value==='test:t1'||value==='test:t2') { await switchTest(value.slice(5) as TestSuiteId); break; }
+        task.action(name,value);
+        break;
       case 'hz':
         if (value === '120' || value === '240') { task.hz=Number(value) as 120 | 240; runner?.setHz(task.hz); }
         break;
@@ -74,6 +104,10 @@ async function handleAction(name: string, value?: string) {
         break;
       case 'dispose':
         if (!scene) { hud.toast('WebGL2 が利用できません'); break; }
+        if (task instanceof TaskTwo) {
+          const physics=task.disposeTest();
+          if (physics) hud.log('T2 Jolt dispose x10: '+(physics.stable?'OK':'空きメモリ変動あり'),!physics.stable);
+        }
         lastDispose = scene.disposeTest();
         {
           const { before, after, maxGeometries, maxTextures } = lastDispose;
